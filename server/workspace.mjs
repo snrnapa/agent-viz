@@ -16,6 +16,7 @@ const ASSETS = {
   '/vendor/xterm.css': ['vendor/xterm.css', 'text/css; charset=utf-8'],
   '/vendor/addon-fit.js': ['vendor/addon-fit.js', JS],
   '/rows.js': ['rows.js', JS],
+  '/markdown.js': ['markdown.js', JS],
 };
 export const PREVIEW_TYPES = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',

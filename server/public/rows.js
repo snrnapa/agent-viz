@@ -1,4 +1,4 @@
-// ワークスペース画面の左の一覧の行の種類・状態・並び順・ディレクトリ分けと、使用状況の表示内容（DOM を使わない関数だけ）。
+// ワークスペース画面の左の一覧の行の種類・状態・並び順・ディレクトリ分けと、使用状況・プレビューの表示内容（DOM を使わない関数だけ）。
 // 画面（classic script）と node:test の両方で使う。
 (() => {
   const UNKNOWN = '場所不明';
@@ -148,6 +148,13 @@
     });
   }
 
+  // ===== 右欄のプレビュー =====
+  /** ファイルの表示の仕方: 'image'、'markdown'、'text'（文字のまま） */
+  const previewKind = (p) => (/\.(png|jpe?g|gif|webp|svg)$/i.test(p) ? 'image' : /\.md$/i.test(p) ? 'markdown' : 'text');
+
+  /** 拡大表示に出すファイル。zoom は開いたときの { sid, path }。別のセッションになったか一覧から消えたら null（閉じる） */
+  const zoomFile = (zoom, sid, files) => (zoom?.sid === sid && files.find((f) => f.path === zoom.path)) || null;
+
   globalThis.AgentVizRows = { rowKind, rowStatus, rowPill, isEnded, compareRows, groupRows,
-    contextLevel, rowContext, remainingText, usageItems };
+    contextLevel, rowContext, remainingText, usageItems, previewKind, zoomFile };
 })();

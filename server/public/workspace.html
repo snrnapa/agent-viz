@@ -50,7 +50,8 @@ header a { color: var(--sub); font-size: 13px; }
 .lim.stale .meter-fill { background: var(--sub); opacity: .6; }
 .lim.stale .lim-val { color: var(--sub); font-weight: 400; }
 .gate { padding: 80px 16px; text-align: center; color: var(--sub); }
-.app { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr) minmax(240px, 340px); }
+.app { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr) minmax(240px, 340px);
+  grid-template-rows: minmax(0, 1fr); }
 .side, .center { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .side { background: var(--panel); }
 .side.left { border-right: 1px solid var(--line); }
@@ -138,22 +139,77 @@ header a { color: var(--sub); font-size: 13px; }
 .termbox { position: absolute; inset: 0; padding: 6px; }
 .cmsg { padding: 14px 16px; color: var(--sub); font-size: 13px; background: var(--panel); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; flex: none; }
 
-/* 右: プレビュー */
-details.preview { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-details.preview[open] { min-height: 0; }
-details.preview > summary { cursor: pointer; padding: 10px 12px; font-weight: 600; font-size: 13px; color: var(--sub); flex: none; }
+/* 右: プレビュー。上にファイル一覧、下にプレビュー。プレビューが残りの高さを使い、それぞれがスクロールする。
+   details 要素は summary 以外の子が内部の箱に包まれて、子への flex 指定が効かないので、開閉はボタンと箱で作る */
+.pvtoggle { flex: none; font: inherit; font-weight: 600; font-size: 13px; color: var(--sub); text-align: left; background: none; border: 0;
+  padding: 10px 12px; cursor: pointer; }
+.pvtoggle::before { content: '▾'; display: inline-block; width: 1.3em; }
+.pvtoggle[aria-expanded="false"]::before { content: '▸'; }
+.pvbody { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 .flist { flex: none; max-height: 34%; overflow: auto; padding: 0 8px 8px; display: flex; flex-direction: column; gap: 4px; border-bottom: 1px solid var(--line); }
-.fbtn { font: inherit; text-align: left; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+.fbtn { flex: none; font: inherit; text-align: left; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
   padding: 5px 8px; cursor: pointer; display: flex; flex-direction: column; min-width: 0; }
 .fbtn[aria-pressed="true"] { border-color: var(--ask); box-shadow: inset 3px 0 0 var(--ask); }
 .fbtn .fn { font-weight: 600; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fbtn .fm { font-size: 11px; color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pvhead { font-size: 12px; color: var(--sub); padding: 6px 12px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
-.pv { flex: 1 1 auto; min-height: 180px; overflow: auto; padding: 8px 12px 12px; }
+.pvhead { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 12px 0; }
+.pvname { flex: 1; min-width: 0; font-size: 12px; color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pvhead .btn { flex: none; min-height: 28px; padding: 2px 10px; font-size: 12px; }
+.pv { flex: 1 0 140px; overflow: auto; padding: 8px 12px 12px; }
+.pv:focus-visible, .modal-body:focus-visible { outline-offset: -2px; }
+.pv.zoomable > :not(.pvmsg) { cursor: zoom-in; }
+
+/* ファイルの中身（プレビューと拡大表示で共通） */
 .pvmsg { font-size: 13px; color: var(--sub); padding: 8px 0; }
-.pv img { display: block; max-width: 100%; height: auto; }
-.pv pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border: 1px solid var(--line);
+.view > img { display: block; max-width: 100%; height: auto; }
+.view > pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border: 1px solid var(--line);
   border-radius: 8px; padding: 10px; font-size: 12.5px; line-height: 1.6; }
+
+/* Markdown（markdown.js が組み立てる要素） */
+.md { font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: 1.3em 0 .5em; line-height: 1.35; }
+.md h1 { font-size: 1.5em; }
+.md h2 { font-size: 1.3em; }
+.md h1, .md h2 { padding-bottom: .25em; border-bottom: 1px solid var(--line); }
+.md h3 { font-size: 1.15em; }
+.md h4 { font-size: 1em; }
+.md h5, .md h6 { font-size: .93em; }
+.md h6 { color: var(--sub); }
+.md p, .md ul, .md ol, .md blockquote, .md pre, .md .md-table { margin: 0 0 .8em; }
+.md ul, .md ol { padding-left: 1.7em; }
+.md li > ul, .md li > ol, .md li > pre { margin: .2em 0; }
+.md li > p { margin: .3em 0; }
+.md a { color: var(--run); }
+.md hr { border: 0; border-top: 1px solid var(--line); margin: 1.2em 0; }
+.md blockquote { margin-left: 0; margin-right: 0; padding-left: .9em; border-left: 3px solid var(--line); color: var(--sub); }
+.md blockquote > :last-child { margin-bottom: 0; }
+.md code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Noto Sans Mono CJK JP", monospace; font-size: .92em;
+  background: color-mix(in srgb, var(--sub) 16%, transparent); border-radius: 4px; padding: .1em .35em; }
+/* コードは折り返さず横にスクロールする。大きすぎて整形しない部分（code の無い pre）は折り返す */
+.md pre { overflow: auto; white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; line-height: 1.55; }
+.md pre code { white-space: pre; overflow-wrap: normal; background: none; padding: 0; }
+.md .md-table { overflow: auto; }
+.md table { border-collapse: collapse; }
+.md th, .md td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; overflow-wrap: break-word; }
+.md th { background: var(--bg); }
+.md .ta-left { text-align: left; }
+.md .ta-center { text-align: center; }
+.md .ta-right { text-align: right; }
+.md .md-img { color: var(--sub); border: 1px dashed var(--line); border-radius: 4px; padding: 0 .35em; }
+.md .md-note { color: var(--sub); font-size: 12px; }
+
+/* 拡大表示 */
+.modal { width: min(1100px, calc(100vw - 32px)); height: calc(100vh - 32px); height: calc(100dvh - 32px); max-width: none; max-height: none;
+  padding: 0; overflow: hidden; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+.modal::backdrop { background: rgba(0,0,0,.6); }
+.modal-box { display: flex; flex-direction: column; height: 100%; }
+.modal-head { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.modal-head .pvname { font-size: 14px; font-weight: 700; color: var(--ink); }
+.modal-body { flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px; }
+.modal-body > img { margin: 0 auto; }
+.modal-body .md { font-size: 14.5px; max-width: 86ch; margin: 0 auto; }
 
 :focus-visible { outline: 2px solid var(--ask); outline-offset: 2px; }
 
@@ -166,9 +222,11 @@ details.preview > summary { cursor: pointer; padding: 10px 12px; font-weight: 60
   .side.left .list { max-height: 40vh; flex: none; }
   .center { overflow: visible; }
   .termwrap { flex: none; height: 60vh; }
-  details.preview { flex: none; }
-  .pv { max-height: 60vh; min-height: 0; }
+  .pvbody { flex: none; overflow: visible; }
+  .pv { flex: none; max-height: 60vh; }
   .flist { max-height: 30vh; }
+  .modal { width: calc(100vw - 16px); height: calc(100vh - 16px); height: calc(100dvh - 16px); }
+  .modal-body { padding: 12px; }
 }
 </style>
 </head>
@@ -213,18 +271,33 @@ details.preview > summary { cursor: pointer; padding: 10px 12px; font-weight: 60
   </main>
 
   <aside class="side right">
-    <details class="preview" id="previewDetails" open>
-      <summary>プレビュー</summary>
+    <button type="button" class="pvtoggle" id="pvToggle" aria-expanded="true" aria-controls="pvBody">プレビュー</button>
+    <div class="pvbody" id="pvBody">
       <div class="flist" id="flist"></div>
-      <div class="pvhead" id="pvName"></div>
-      <div class="pv" id="pv"><div class="pvmsg">プレビューできるファイルはまだありません</div></div>
-    </details>
+      <div class="pvhead">
+        <span class="pvname" id="pvName"></span>
+        <button type="button" class="btn" id="pvZoom" hidden>拡大</button>
+      </div>
+      <div class="pv view" id="pv" role="region" aria-label="プレビューの内容" tabindex="0"><div class="pvmsg">プレビューできるファイルはまだありません</div></div>
+    </div>
   </aside>
 </div>
+
+<!-- 画像と Markdown の拡大表示。showModal() で開くので、開いている間は端末を含む外側を操作できない -->
+<dialog class="modal" id="modal" aria-labelledby="modalName">
+  <div class="modal-box">
+    <div class="modal-head">
+      <span class="pvname" id="modalName"></span>
+      <button type="button" class="btn" id="modalClose">閉じる</button>
+    </div>
+    <div class="modal-body view" id="modalBody" tabindex="0"></div>
+  </div>
+</dialog>
 
 <script src="/vendor/xterm.js"></script>
 <script src="/vendor/addon-fit.js"></script>
 <script src="/rows.js"></script>
+<script src="/markdown.js"></script>
 <script>
 // ワークスペース画面。サーバー由来の文字列は必ず textContent / DOM API で入れる（innerHTML 禁止）。
 const $ = (s, r = document) => r.querySelector(s);
@@ -233,7 +306,8 @@ const KEY_PARAM = new URLSearchParams(location.search).get('key') || '';
 const enc = encodeURIComponent;
 const KIND = { claude: { mark: 'AI', label: 'Claude' }, shell: { mark: '$', label: 'シェル' } };
 // このページはサーバーが読み直すたびに新しくなるが、起動中の古いサーバーは新しいスクリプトを配らない。
-// /rows.js が無いときは、種類マーク・グループ分け・使用状況の無い一覧にする
+// /rows.js が無いときは、種類マーク・グループ分け・使用状況の無い一覧にする。
+// /markdown.js が無いときは、.md も文字のまま出す
 const FALLBACK_STATUS_LABEL = { running: '作業中', done: '完了', question: '疑問あり', idle: '待機中', waiting: 'あなたの確認待ち', ended: '終了' };
 const R = globalThis.AgentVizRows || {
   rowKind: () => '',
@@ -245,6 +319,8 @@ const R = globalThis.AgentVizRows || {
   groupRows: null,
   rowContext: () => null,
   usageItems: () => [],
+  previewKind: (p) => (/\.(png|jpe?g|gif|webp|svg)$/i.test(p) ? 'image' : /\.md$/i.test(p) ? 'markdown' : 'text'),
+  zoomFile: (zoom, sid, files) => (zoom?.sid === sid && files.find((f) => f.path === zoom.path)) || null,
 };
 const USAGE_HINT = '使用状況は未取得です（statusline の設定方法は README を参照）';
 const MODE_LABEL = { claude: 'claude', continue: 'claude --continue（前回の続き）', shell: 'シェル' };
@@ -265,8 +341,8 @@ let mount = null;       // 端末の接続（1つだけ）
 let previewSid = null;
 let previewPath = null;
 let userPicked = false; // 利用者が手でファイルを選んだか（セッションが変わると戻す）
-let shownKey = null;    // 表示中のプレビュー（sid|path|t）
-let loadSeq = 0;
+let previewed = null;   // プレビュー中の { sid, file }
+let zoom = null;        // 拡大表示中の { sid, path, opener }
 let termsOk = false;    // 端末の一覧を一度でも取得できたか
 
 function h(tag, attrs, ...kids) {
@@ -284,7 +360,6 @@ function h(tag, attrs, ...kids) {
 const toMs = (v) => (typeof v === 'number' ? v : Date.parse(v) || 0);
 const clock = (t) => new Date(toMs(t)).toTimeString().slice(0, 8);
 const baseName = (p) => String(p || '').split(/[\\/]/).pop() || String(p || '');
-const isImage = (p) => /\.(png|jpe?g|gif|webp|svg)$/i.test(p);
 
 // API 呼び出し。GET も POST もヘッダでトークンを送る
 async function api(path, body, method = 'POST') {
@@ -718,37 +793,130 @@ function renderPreview() {
     '@click': () => { userPicked = true; previewPath = f.path; renderPreview(); },
   }, h('span', { class: 'fn', text: baseName(f.path) }), h('span', { class: 'fm', text: `${clock(f.t)} · ${f.tool || 'ファイル'}` }))), 'data-key');
 
-  const want = cur ? `${sid}|${cur.path}|${cur.t}` : null;
-  if (want === shownKey) return; // 変わっていなければ読み直さない
-  shownKey = want;
-  const seq = ++loadSeq;
-  const pv = $('#pv');
-  if (!cur) {
-    $('#pvName').textContent = '';
-    $('#pvName').title = '';
-    pv.replaceChildren(pvMsg('プレビューできるファイルはまだありません'));
-    return;
-  }
-  $('#pvName').textContent = baseName(cur.path);
-  $('#pvName').title = cur.path;
-  if (isImage(cur.path)) {
-    const src = `/api/file?session=${enc(sid)}&path=${enc(cur.path)}&key=${enc(TOKEN)}&v=${enc(String(cur.t))}`;
-    pv.replaceChildren(h('img', { src, alt: baseName(cur.path), '@error': () => {
-      if (seq === loadSeq) pv.replaceChildren(pvMsg('画像を読み込めませんでした'));
-    } }));
-    return;
-  }
-  pv.replaceChildren(pvMsg('読み込み中…'));
-  // テキスト（md/txt）は本文を textContent で入れる。ヘッダでトークンを送る
-  (async () => {
-    const r = await fetch(`/api/file?session=${enc(sid)}&path=${enc(cur.path)}`, { headers: { 'x-agent-viz-token': TOKEN } }).catch(() => null);
-    if (seq !== loadSeq) return;
-    const text = r && r.ok ? await r.text().catch(() => null) : null;
-    if (seq !== loadSeq) return;
-    pv.replaceChildren(text === null ? pvMsg('ファイルを読み込めませんでした') : h('pre', { text }));
-  })();
+  previewed = cur ? { sid, file: cur } : null;
+  $('#pvName').textContent = cur ? baseName(cur.path) : '';
+  $('#pvName').title = cur ? cur.path : '';
+  const zoomable = !!cur && R.previewKind(cur.path) !== 'text';
+  // 隠すボタンにフォーカスがあれば、行き先を失わないようにプレビューへ移す
+  if (!zoomable && document.activeElement === $('#pvZoom')) $('#pv').focus({ preventScroll: true });
+  $('#pvZoom').hidden = !zoomable;
+  $('#pv').classList.toggle('zoomable', zoomable);
+  showPreview(sid, cur);
+  syncZoom(sid, files);
 }
 function pvMsg(text) { return h('div', { class: 'pvmsg', text }); }
+
+// ----- ファイルの中身（右欄のプレビューと拡大表示で共通）-----
+// 読み込んで、表示する要素を返す。失敗は知らせる文の要素にする
+async function loadContent(sid, file) {
+  const url = `/api/file?session=${enc(sid)}&path=${enc(file.path)}`;
+  if (R.previewKind(file.path) === 'image') {
+    // 読み込めてから差し替える。<img> はヘッダを付けられないので、トークンは ?key= で送る（この URL を開くリンクは作らない）
+    return new Promise((resolve) => {
+      const img = h('img', { alt: baseName(file.path),
+        '@load': () => resolve(img),
+        '@error': () => resolve(pvMsg('画像を読み込めませんでした')),
+        src: `${url}&key=${enc(TOKEN)}&v=${enc(String(file.t))}` });
+    });
+  }
+  // テキスト（md/txt）は、ヘッダでトークンを送る
+  const r = await fetch(url, { headers: { 'x-agent-viz-token': TOKEN } }).catch(() => null);
+  const text = r && r.ok ? await r.text().catch(() => null) : null;
+  return text === null ? pvMsg('ファイルを読み込めませんでした') : textEl(file.path, text);
+}
+// .md は Markdown として組み立てる。markdown.js を配らない古いサーバーでは、.txt と同じく文字のまま出す
+function textEl(path, text) {
+  const md = globalThis.AgentVizMarkdown;
+  if (md && R.previewKind(path) === 'markdown') {
+    try { return md.render(text); } catch (e) { console.error(e); }
+  }
+  return h('pre', { text });
+}
+// 中身を差し替える。スクロール位置（中の表やコードの横スクロールを含む）と、中にあったフォーカスを保つ
+function replaceKeepScroll(box, node) {
+  const parts = () => [...box.querySelectorAll('a, pre, .md-table')];
+  const before = parts();
+  const active = document.activeElement;
+  const held = active !== box && box.contains(active);
+  const at = before.indexOf(active);
+  const pos = [box, ...before].map((e) => [e.scrollTop, e.scrollLeft]);
+  box.replaceChildren(node);
+  const after = parts();
+  [box, ...after].forEach((e, i) => { if (pos[i]) [e.scrollTop, e.scrollLeft] = pos[i]; });
+  if (!held) return;
+  after[at]?.focus({ preventScroll: true });
+  if (!box.contains(document.activeElement)) box.focus({ preventScroll: true });
+}
+// 表示先 box に、ファイルを出す関数を作る。呼ばれるたびに、変わった分だけを読み直す
+function createViewer(box) {
+  let key = '';  // 表示中のファイル（セッションとパス）
+  let time;      // その更新時刻
+  let seq = 0;
+  return (sid, file) => {
+    const next = file ? JSON.stringify([sid, file.path]) : '';
+    if (next === key && file?.t === time) return;
+    const updated = next !== '' && next === key;
+    key = next;
+    time = file?.t;
+    const mine = ++seq;
+    // 同じファイルの更新は、読み終えるまで今の中身を残す（位置を保つ）。別のファイルは先頭から
+    if (!updated) {
+      box.replaceChildren(pvMsg(file ? '読み込み中…' : 'プレビューできるファイルはまだありません'));
+      box.scrollTop = 0;
+      box.scrollLeft = 0;
+    }
+    if (file) loadContent(sid, file).then((node) => { if (mine === seq) replaceKeepScroll(box, node); });
+  };
+}
+const showPreview = createViewer($('#pv'));
+const showZoom = createViewer($('#modalBody'));
+
+// ----- 拡大表示（モーダル）-----
+const modal = $('#modal');
+function openZoom() {
+  if (modal.open || !previewed) return;
+  const { sid, file } = previewed;
+  if (R.previewKind(file.path) === 'text') return;
+  const active = document.activeElement;
+  zoom = { sid, path: file.path, opener: active && active !== document.body ? active : $('#pvZoom') };
+  $('#modalName').textContent = baseName(file.path);
+  $('#modalName').title = file.path;
+  modal.showModal();
+  showZoom(sid, file);
+}
+// 開いたファイルの更新には追従する。別のセッションになったか、一覧から消えたら閉じる（古い内容を残さない）
+function syncZoom(sid, files) {
+  if (!modal.open) return;
+  const file = R.zoomFile(zoom, sid, files);
+  if (file) showZoom(sid, file);
+  else modal.close();
+}
+// Esc・「閉じる」・背景のクリック・自動で閉じる場合の後始末は、すべて close イベントで行う
+modal.addEventListener('close', () => {
+  if (modal.open || !zoom) return;
+  const { opener } = zoom;
+  zoom = null;
+  showZoom(null, null);
+  const back = opener.isConnected && !opener.hidden ? opener : $('#pv');
+  back.focus({ preventScroll: true });
+});
+$('#modalClose').addEventListener('click', () => modal.close());
+// 背景は <dialog> 自体。中で押して背景で離した場合（文字の選択など）は閉じない
+let downOnBackdrop = false;
+modal.addEventListener('pointerdown', (e) => { downOnBackdrop = e.target === modal; });
+modal.addEventListener('click', (e) => { if (e.target === modal && downOnBackdrop) modal.close(); });
+
+$('#pvZoom').addEventListener('click', openZoom);
+$('#pv').addEventListener('click', (e) => {
+  // 余白とスクロールバー（#pv 自体）、リンク、知らせの文、文字を選択したときは開かない
+  if (e.target === $('#pv') || e.target.closest('a, .pvmsg') || String(getSelection())) return;
+  openZoom();
+});
+$('#pvToggle').addEventListener('click', () => {
+  const open = $('#pvBody').hidden;
+  $('#pvBody').hidden = !open;
+  $('#pvToggle').setAttribute('aria-expanded', String(open));
+});
 
 // ===== スナップショット（SSE）=====
 function connect() {

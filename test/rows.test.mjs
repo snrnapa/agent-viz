@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import '../server/public/rows.js';
 
 const { rowKind, rowStatus, rowPill, isEnded, compareRows, groupRows,
-  contextLevel, rowContext, remainingText, usageItems } = globalThis.AgentVizRows;
+  contextLevel, rowContext, remainingText, usageItems, previewKind, zoomFile } = globalThis.AgentVizRows;
 
 let n = 0;
 const row = (cwd, extra = {}) => ({ key: `k${++n}`, cwd, status: 'idle', asks: 0, updated: 0, t: null, ...extra });
@@ -246,6 +246,32 @@ describe('rows: 利用枠の表示', () => {
     assert.deepEqual([at(0).remain, at(0).stale], ['あと 1分', false]);
     assert.deepEqual([at(60).remain, at(60).stale], ['あと 1分未満', false]);
     assert.deepEqual([at(90).remain, at(90).stale, at(90).text], [STALE, true, '100%']);
+  });
+});
+
+describe('rows: プレビューの表示の仕方', () => {
+  it('画像・Markdown・それ以外（文字のまま）を拡張子で分ける。大文字小文字は問わない', () => {
+    for (const ext of ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'PNG']) assert.equal(previewKind(`/p/a.${ext}`), 'image', ext);
+    for (const p of ['/p/a.md', '/p/README.MD']) assert.equal(previewKind(p), 'markdown', p);
+    for (const p of ['/p/a.txt', '/p/md', '/p/a.md.txt', '/p/a.mdx', '/p/png', '']) assert.equal(previewKind(p), 'text', p);
+  });
+});
+
+describe('rows: 開いているモーダルのファイル', () => {
+  const files = [{ path: '/p/a.md', t: 1 }, { path: '/p/b.png', t: 2 }];
+  const zoom = { sid: 's1', path: '/p/a.md' };
+
+  it('同じセッションの一覧にあれば、そのファイル（更新後の時刻のもの）。新しいファイルが増えても変えない', () => {
+    assert.equal(zoomFile(zoom, 's1', files), files[0]);
+    const updated = [files[1], { path: '/p/a.md', t: 3 }, { path: '/p/c.md', t: 4 }];
+    assert.equal(zoomFile(zoom, 's1', updated), updated[1]);
+  });
+
+  it('別のセッションになった・一覧から消えた・開いていないときは null（閉じる）', () => {
+    assert.equal(zoomFile(zoom, 's2', files), null);
+    assert.equal(zoomFile(zoom, null, []), null);
+    assert.equal(zoomFile(zoom, 's1', [files[1]]), null);
+    assert.equal(zoomFile(null, 's1', files), null);
   });
 });
 

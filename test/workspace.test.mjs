@@ -385,7 +385,7 @@ describe('ワークスペース: 静的な配信とヘッダ', () => {
     assert.equal((await request(srv.port, { path: '/vendor/..%2fserver.mjs' })).status, 404);
   });
 
-  const PAGE_SCRIPTS = ['rows.js'];
+  const PAGE_SCRIPTS = ['rows.js', 'markdown.js'];
 
   it('画面用のスクリプトは配る。public の他のファイルは名指しでは読めない', async () => {
     for (const name of PAGE_SCRIPTS) {
@@ -395,7 +395,7 @@ describe('ワークスペース: 静的な配信とヘッダ', () => {
       assert.equal(r.headers['x-content-type-options'], 'nosniff');
       assert.equal(r.body, fs.readFileSync(path.join(ROOT, 'server', 'public', name), 'utf8'));
     }
-    for (const p of ['/workspace.html', '/vendor/rows.js', '/public/rows.js', '/server.mjs', '/..%2fserver.mjs', '/toString']) {
+    for (const p of ['/workspace.html', '/vendor/rows.js', '/public/rows.js', '/vendor/markdown.js', '/public/markdown.js', '/server.mjs', '/..%2fserver.mjs', '/toString']) {
       assert.equal((await request(srv.port, { path: p })).status, 404, p);
     }
   });

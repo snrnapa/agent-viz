@@ -46,4 +46,28 @@ describe('画面: ワークスペース', () => {
   it('新しいタブやウィンドウを開かない（URL にトークンが残るため）', () => {
     assert.equal(/window\s*\.\s*open\s*\(|target\s*[:=]\s*['"]_blank/.test(html), false);
   });
+
+  it('ファイルを開くリンクを作らない（このページは <a> を組み立てない）', () => {
+    assert.equal(/h\(\s*['"]a['"]|createElement\(\s*['"]a['"]/.test(html), false);
+  });
+
+  it('Markdown 変換器を読み込む', () => {
+    assert.ok(own.includes('markdown.js'));
+  });
+
+  it('拡大表示は <dialog> を showModal() で開く（外の端末にキー入力が届かない）。「閉じる」がある', () => {
+    const dialog = /<dialog\b[^>]*>([\s\S]*?)<\/dialog>/.exec(html);
+    assert.ok(dialog, '<dialog> がある');
+    assert.match(dialog[1], /<button\b[^>]*type="button"[^>]*>閉じる<\/button>/);
+    const code = inline.join('\n');
+    assert.match(code, /\.showModal\(\)/);
+    // show() や open 属性で開くと、外が操作できてしまう
+    assert.equal(/\.show\(\)|setAttribute\(\s*['"]open['"]|\.open\s*=(?!=)/.test(code), false);
+    assert.equal(/<dialog\b[^>]*\sopen\b/.test(html), false);
+  });
+
+  it('右欄の高さの割り当てに <details> を使わない（開閉はボタン）', () => {
+    assert.equal(/<details\b/.test(html), false);
+    assert.match(html, /<button\b[^>]*aria-expanded="true"[^>]*aria-controls="pvBody"/);
+  });
 });
