@@ -1,1 +1,1 @@
-{"name":"agent-viz","private":true,"type":"module","scripts":{"test":"node --test test/*.test.mjs"}}
+{"name":"agent-viz","private":true,"type":"module","scripts":{"test":"node --test test/*.test.mjs","server:status":"node bin/restart.mjs --status","server:restart":"node bin/restart.mjs"}}
