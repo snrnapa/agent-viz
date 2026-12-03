@@ -3,6 +3,7 @@
 import { describe, it, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { ROOT, childEnv, freePort, makeTempHome, removeDir } from './helpers.mjs';
@@ -30,6 +31,7 @@ describe('bin/restart.mjs', { skip: canInspect ? false : 'ss も lsof も無い'
     const r = restart(childEnv(home, { AGENT_VIZ_PORT: String(port) }), '--status');
     assert.equal(r.code, 0);
     assert.match(r.out, /サーバーは動いていません/);
+    assert.doesNotMatch(r.out, /workspace/, '動いていなければ URL は出さない');
   });
 
   it('起動し、--status で最新の版と判定し、もう一度実行すると前のサーバーを止めて起動し直す', async () => {
@@ -46,6 +48,7 @@ describe('bin/restart.mjs', { skip: canInspect ? false : 'ss も lsof も無い'
     const status = restart(env, '--status');
     assert.match(status.out, new RegExp(`pid ${pid1}`));
     assert.match(status.out, /このフォルダの最新の版です/);
+    assert.match(status.out, new RegExp(`http://localhost:${port}/workspace\\?key=`), '--status でも URL を出す');
 
     const second = restart(env);
     assert.equal(second.code, 0, second.out);
@@ -54,6 +57,32 @@ describe('bin/restart.mjs', { skip: canInspect ? false : 'ss も lsof も無い'
     assert.ok(pid2 > 0 && pid2 !== pid1, second.out);
     started.push(pid2);
     assert.throws(() => process.kill(pid1, 0), 'pid1 は止まっている');
+  });
+
+  it('起動した後に server/ のファイルが更新されると、--status は古い版と判定する（時計ではなく更新時刻で比べる）', async () => {
+    const port = await freePort();
+    const env = childEnv(home, { AGENT_VIZ_PORT: String(port) });
+    const r = restart(env);
+    assert.equal(r.code, 0, r.out);
+    const pid = startedPid(r.out);
+    started.push(pid);
+
+    // サーバーが自分の版の情報を返す
+    const info = await (await fetch(`http://127.0.0.1:${port}/api/server`)).json();
+    assert.equal(info.pid, pid);
+    assert.equal(typeof info.filesMtime, 'number');
+    assert.equal(typeof info.startedAt, 'number');
+
+    // 本物のファイルの更新時刻を一時的に進め、必ず元に戻す（動いている本番のサーバーの判定を変えないため）
+    const file = path.join(ROOT, 'server', 'files.mjs');
+    const { atime, mtime } = fs.statSync(file);
+    try {
+      fs.utimesSync(file, atime, new Date(info.filesMtime + 60_000));
+      assert.match(restart(env, '--status').out, /古い版です（起動した後に/);
+    } finally {
+      fs.utimesSync(file, atime, mtime);
+    }
+    assert.match(restart(env, '--status').out, /このフォルダの最新の版です/);
   });
 
   it('agent-viz 以外のプロセスがポートを使っていれば、止めずにエラーで終わる', async () => {
