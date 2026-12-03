@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import '../server/public/rows.js';
 
-const { rowKind, rowStatus, rowPill, isEnded, compareRows, groupRows,
+const { rowKind, rowStatus, rowPill, isEnded, compareRows, groupRows, splitDrawers,
   contextLevel, rowContext, remainingText, usageItems, previewKind, zoomFile } = globalThis.AgentVizRows;
 
 let n = 0;
@@ -369,5 +369,40 @@ describe('rows: ディレクトリごとのグループ', () => {
 
   it('行が無ければ空', () => {
     assert.deepEqual(groupRows([]), []);
+  });
+});
+
+describe('rows: 端末の下のシェルを一覧から分ける', () => {
+  const t = (name, parent = '') => ({ name, parent, command: 'bash', cwd: '/w' });
+
+  it('親が生きている下のシェルは一覧に出さず、親に付ける', () => {
+    const { main, drawers } = splitDrawers([t('av-00000001'), t('av-00000002', 'av-00000001'), t('av-00000003')]);
+    assert.deepEqual(main.map((x) => x.name), ['av-00000001', 'av-00000003']);
+    assert.equal(drawers.get('av-00000001').name, 'av-00000002');
+    assert.equal(drawers.size, 1);
+  });
+
+  it('親が無くなった下のシェルは、普通の端末として一覧に出す（見えなくならないように）', () => {
+    const { main, drawers } = splitDrawers([t('av-00000002', 'av-00000009')]);
+    assert.deepEqual(main.map((x) => x.name), ['av-00000002']);
+    assert.equal(drawers.size, 0);
+  });
+
+  it('親が下のシェル自身（入れ子）なら親とみなさない', () => {
+    const { main, drawers } = splitDrawers([t('av-00000001'), t('av-00000002', 'av-00000001'), t('av-00000003', 'av-00000002')]);
+    assert.deepEqual(main.map((x) => x.name), ['av-00000001', 'av-00000003']);
+    assert.equal(drawers.size, 1);
+  });
+
+  it('1 つの親に 2 つあれば、最初のものを付け、残りは一覧に出す', () => {
+    const { main, drawers } = splitDrawers([t('av-00000001'), t('av-00000002', 'av-00000001'), t('av-00000003', 'av-00000001')]);
+    assert.equal(drawers.get('av-00000001').name, 'av-00000002');
+    assert.deepEqual(main.map((x) => x.name), ['av-00000001', 'av-00000003']);
+  });
+
+  it('parent の無い古いサーバーの端末は、すべて一覧に出す', () => {
+    const { main, drawers } = splitDrawers([{ name: 'av-00000001', cwd: '/w' }, { name: 'av-00000002', cwd: '/w' }]);
+    assert.equal(main.length, 2);
+    assert.equal(drawers.size, 0);
   });
 });

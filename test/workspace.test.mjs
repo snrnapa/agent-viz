@@ -181,6 +181,31 @@ describe('ワークスペース: 端末の一連の操作（実 tmux）', { skip
     }
   });
 
+  it('下のシェル: POST /api/term/drawer で開き、一覧に parent が付く。親の kill で一緒に閉じる', async () => {
+    const c = await postJson(srv.port, '/api/term/create', { cwd, mode: 'shell' }, { token: srv.token });
+    const { name: parent } = JSON.parse(c.body);
+    const d = await postJson(srv.port, '/api/term/drawer', { parent }, { token: srv.token });
+    assert.equal(d.status, 200);
+    const { name } = JSON.parse(d.body);
+    const again = await postJson(srv.port, '/api/term/drawer', { parent }, { token: srv.token });
+    assert.equal(JSON.parse(again.body).name, name, '既にあればそれを返す');
+
+    const list = JSON.parse((await request(srv.port, { path: '/api/term', headers: { 'x-agent-viz-token': srv.token } })).body);
+    assert.equal(list.terms.find((x) => x.name === name).parent, parent);
+    assert.equal(list.terms.find((x) => x.name === name).cwd, cwd);
+
+    assert.equal((await postJson(srv.port, '/api/term/kill', { name: parent }, { token: srv.token })).status, 200);
+    const after = JSON.parse((await request(srv.port, { path: '/api/term', headers: { 'x-agent-viz-token': srv.token } })).body);
+    assert.equal(after.terms.some((x) => x.name === name), false, '下のシェルも閉じる');
+  });
+
+  it('下のシェル: 親が無ければ 404、形式が違えば 400、トークンが無ければ 401', async () => {
+    assert.equal((await postJson(srv.port, '/api/term/drawer', { parent: 'av-ffffffff' }, { token: srv.token })).status, 404);
+    assert.equal((await postJson(srv.port, '/api/term/drawer', { parent: '../x' }, { token: srv.token })).status, 400);
+    assert.equal((await postJson(srv.port, '/api/term/drawer', {}, { token: srv.token })).status, 400);
+    assert.equal((await postJson(srv.port, '/api/term/drawer', { parent: 'av-ffffffff' })).status, 401);
+  });
+
   it('存在しない端末への stream は attached のあと exit で閉じる', async () => {
     const sse = await openSse(srv.port, '/api/term/stream?name=av-ffffffff', { 'x-agent-viz-token': srv.token });
     try {
@@ -383,6 +408,18 @@ describe('ワークスペース: 静的な配信とヘッダ', () => {
     assert.equal((await request(srv.port, { path: '/vendor/README.txt' })).status, 404);
     assert.equal((await request(srv.port, { path: '/vendor/nope.js' })).status, 404);
     assert.equal((await request(srv.port, { path: '/vendor/..%2fserver.mjs' })).status, 404);
+  });
+
+  it('タブのアイコン（/favicon.svg）を配り、盤面とワークスペースの両方が参照する', async () => {
+    const r = await request(srv.port, { path: '/favicon.svg' });
+    assert.equal(r.status, 200);
+    assert.match(r.headers['content-type'], /^image\/svg\+xml/);
+    assert.equal(r.headers['x-content-type-options'], 'nosniff');
+    assert.ok(!/<script/i.test(r.body), 'スクリプトを含まない');
+    for (const page of ['/', '/workspace']) {
+      const html = (await request(srv.port, { path: page })).body;
+      assert.ok(html.includes('<link rel="icon" href="/favicon.svg" type="image/svg+xml">'), page);
+    }
   });
 
   const PAGE_SCRIPTS = ['rows.js', 'markdown.js'];

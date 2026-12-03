@@ -17,6 +17,7 @@ const ASSETS = {
   '/vendor/addon-fit.js': ['vendor/addon-fit.js', JS],
   '/rows.js': ['rows.js', JS],
   '/markdown.js': ['markdown.js', JS],
+  '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
 };
 export const PREVIEW_TYPES = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
@@ -154,6 +155,11 @@ export function createWorkspace({ port, token, sessions, enabled = true }) {
         return json(res, 200, await terms.create({ cwd, mode: b.mode }));
       }
       catch (e) { return json(res, 400, { error: e.stderr || e.message }); }
+    }
+    // 端末の下のシェル。あればそれを、無ければ親の端末と同じディレクトリで開いて返す
+    if (url.pathname === '/api/term/drawer') {
+      try { return json(res, 200, await terms.openDrawer(b.parent)); }
+      catch (e) { return json(res, e.message === 'parent not found' ? 404 : 400, { error: e.stderr || e.message }); }
     }
     if (url.pathname === '/api/term/kill') {
       return (await terms.kill(String(b.name || ''))) ? json(res, 200, { ok: true }) : json(res, 404, { error: 'not found' });

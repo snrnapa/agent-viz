@@ -15,10 +15,11 @@
 端末とファイルの API は、ループバック接続かつトークン必須（POST はヘッダのみ）。起動コマンドは `claude` / `claude --continue` / シェルのみ。`claude` の 2 つには、サーバーが自分のフォルダを `--plugin-dir`（シェル向けに引用）で付ける。hook の版をサーバーと揃え、端末とセッションが一覧で 2 行に分かれるのを防ぐため（2.1.332 で、インストール版より優先され hook が二重にならないことを確認）。親セッションの `CLAUDE*` 環境変数は引き継がない。プレビューは hook が記録したパスと拡張子だけ。`AGENT_VIZ_TERMINAL=0` で端末を無効化。
 
 ## API（トークンは `x-agent-viz-token` ヘッダ。GET は `?key=` も可）
-- `GET /api/term` → `{ available, socket, modes: ["claude","continue","shell"], terms: [{ name, createdAt, command, cwd }] }`
+- `GET /api/term` → `{ available, socket, modes: ["claude","continue","shell"], terms: [{ name, createdAt, command, parent, cwd }] }`（`parent` は、下のシェルなら属する端末の名前。それ以外は `""`）
 - `GET /api/term/dirs?prefix=` → `{ dirs }`（続くディレクトリの候補。末尾 `/`。`~` 対応。隠しディレクトリは `.` を打ったときだけ。最大200）
 - `POST /api/term/create` `{ cwd(絶対パス), mode }` → `{ name }` / 400 `{ error }`
-- `POST /api/term/kill` `{ name }` → 200 / 404
+- `POST /api/term/drawer` `{ parent }` → `{ name }`（端末の下のシェル。あればそれを返し、無ければ parent を起動したディレクトリ（`session_path`）で開く）/ 400（形式が違う）/ 404（parent が無いか、parent 自体が下のシェル）
+- `POST /api/term/kill` `{ name }` → 200 / 404。その端末の下のシェルも一緒に閉じる
 - `GET /api/term/stream?name=&cols=&rows=&key=` → SSE。最初に `event: attached` `{ id }`。以後の `message` の data は出力バイト列の base64。終了時 `event: exit`（受けたら EventSource を close する）。再接続のたびに画面全体が先頭の `ESC c` 付きで送り直される
 - `POST /api/term/input` `{ id, data: base64(UTF-8) }` → 204。**順序を守るため、送信は直列にする**
 - `POST /api/term/resize` `{ id, cols, rows }` → 204
@@ -69,6 +70,8 @@
 - 終了したセッション: 端末のない行は、質問が残っていても「終了」にして薄く出し、下に並べる（もう答えられないセッションを上に並べないため。盤面は質問が残れば疑問扱いにするので、ここは盤面と違う）。紐づくセッションが終了していても、端末が生きている行は「終了」にせず、そのセッションの質問も引き継がない。シェルなら「シェル」、そうでなければ「セッション待ち」と出す（回答待ちがあれば、それを優先する）。
 - 「新しく起動」: ディレクトリ入力（候補は既知の cwd、datalist）と mode の選択。成功したらその端末を選ぶ。直近のディレクトリは localStorage に保存（try/catch）。
 - 中央: 端末があれば xterm.js + FitAddon で表示（`/vendor/xterm.js`, `/vendor/xterm.css`, `/vendor/addon-fit.js`。グローバルは `Terminal` と `FitAddon.FitAddon`）。切り替え時は古い EventSource を閉じて作り直す。リサイズは debounce して送る。「終了」ボタンは確認ダイアログつき。セッション名（`/rename` などで付けた名前）があれば、行と中央の見出しと盤面の見出しにフォルダ名・端末名の代わりに出し、端末名は小さい行に残す（`tmux attach` に使う）。名前は hook の入力 `session_title`（`SessionStart` と `UserPromptSubmit` だけ。Claude Code 2.1.332 で確認）から取るので、改名は次の指示を送ったときに反映される。会話の保存ファイルは非公開の形式なので読まない。端末がないセッションは「このセッションは画面から起動していないため、端末は表示できません」と表示し、盤面への案内を添える。
+- 下のシェル: 端末の行では、見出しの「シェル」で、端末の下にシェルを開閉する（会話を見ながらコマンドを打つため）。tmux のセッションのユーザー設定 `@av-parent` に親の端末名を持たせ、作成と設定は 1 回の tmux の呼び出しで行う（親の無い状態で一覧に出さない）。親が生きている下のシェルは一覧に出さず親に付け、親が消えたら普通の端末として一覧に出す（`rows.js` の `splitDrawers`）。中で起動した claude を端末の行にまとめないよう、`AGENT_VIZ_TERM` は渡さない。開いているかは親の端末名ごとに localStorage に覚え、高さ（端末の欄に対する割合、15〜80%）も覚える。「隠す」は接続だけを閉じ、シェルは残す。シェルが無くなったら（`exit`・外からの kill）欄を閉じる。端末の一覧の取得中に取り直しを頼まれたら、終わってからもう一度取る（作成直後のシェルを見落として欄を閉じないため）。Ctrl+J で開閉する（VS Code のパネルと同じ。Ctrl+` は JIS 配列で IME の切り替えキーと重なるので使わない）。端末より先に受けるよう window のキャプチャで取り、端末には送らない。そのため Claude Code の Ctrl+J（入力欄の改行）はこの画面では使えない（`\` + Enter で代わりになる）。拡大表示を開いている間と、端末の無い行では何もしない（ブラウザに任せる）。幅が狭いときは、上下に積んで固定の高さにする。
+- タブのアイコン: `/favicon.svg`（このリポジトリのオリジナル。統括からサブエージェントへつながる図）。盤面とワークスペースの両方が参照する。
 - 右: 上に選択セッションの `files`（新しい順）、下にプレビュー。プレビューが残りの高さを使い、それぞれがスクロールする。新しいファイルが来たら、利用者が手で別のファイルを選んでいない限り最新を表示（セッションが変われば手での選択は忘れる）。表示中のファイルが更新されたら読み直し、読み終えるまで今の中身を残して、スクロール位置とフォーカスを保つ。折りたたみ可。`<details>` は `summary` 以外の子が内部の箱に包まれて flex の指定が効かないので、ボタンと箱で作る。
 - 対象のファイル: 作成・編集するツール（`Write`・`Edit`・`MultiEdit`・`NotebookEdit`）の `PostToolUse` で届いた、画像・md・txt だけ。読んだだけのファイルは出さない。古い版の hook は読んだファイルも送るので、サーバー側でも絞る。
 - 中身: 画像は `<img>`、`.txt` は `<pre>` に textContent。`.md` は `server/public/markdown.js` で要素に組み立てる。このページはトークンを持ち、端末でコマンドを実行できるので、HTML 文字列は解釈せず、`createElement` と textContent / テキストノードだけで作る。画像は取得せず、リンクは http / https だけ。大きい入力で固まらないよう、量と入れ子の深さに上限を置く。`markdown.js` を配らない古いサーバーと、組み立てに失敗した場合は `<pre>`。
