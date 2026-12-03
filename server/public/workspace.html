@@ -35,6 +35,12 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; pad
 header h1 { font-size: 16px; margin: 0; letter-spacing: .02em; }
 header .sp { flex: 1; }
 header a { color: var(--sub); font-size: 13px; }
+/* 画面の切り替え（盤面 ⇄ ワークスペース）。両方の画面で同じ見た目にする */
+.pages { display: inline-flex; flex: none; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; font-size: 13px; }
+.pages a { padding: 3px 12px; color: var(--sub); text-decoration: none; }
+.pages a + a { border-left: 1px solid var(--line); }
+.pages a:hover { color: var(--ink); background: color-mix(in srgb, var(--sub) 12%, transparent); }
+.pages a[aria-current="page"] { background: var(--ink); color: var(--panel); font-weight: 600; }
 .conn { width: 9px; height: 9px; border-radius: 50%; background: var(--q); flex: none; }
 .conn.ok { background: var(--done); }
 /* 使用状況: バー（ヘッダーの利用枠と、一覧のコンテキストで共通） */
@@ -233,10 +239,12 @@ header a { color: var(--sub); font-size: 13px; }
 <body>
 <header>
   <span class="conn" id="conn" title="サーバー接続"></span>
-  <h1>ワークスペース</h1>
+  <h1>Agent Viz</h1>
+  <nav class="pages" aria-label="画面の切り替え">
+    <a href="/workspace" aria-current="page">ワークスペース</a>
+    <a href="/">盤面</a>
+  </nav>
   <div class="usage" id="usage" role="group" aria-label="利用枠の使用状況" hidden></div>
-  <span class="sp"></span>
-  <a id="boardLink" href="/">盤面のみ</a>
 </header>
 
 <div class="gate" id="gate" hidden>?key= を付けて開いてください</div>
@@ -537,7 +545,7 @@ function syncCenter() {
     setMsg('左の一覧から選ぶか、「新しく起動」で始めてください');
     $('#termWrap').hidden = true;
   } else if (!termName) {
-    setMsg('このセッションは画面から起動していないため、端末は表示できません。分担は右上の「盤面のみ」で見られます');
+    setMsg('このセッションは画面から起動していないため、端末は表示できません。分担は上の「盤面」で見られます');
     $('#termWrap').hidden = true;
   } else {
     $('#termWrap').hidden = false;
@@ -937,11 +945,15 @@ function connect() {
 }
 
 // ===== 起動 =====
+// 画面の切り替え（盤面 ⇄ ワークスペース）。?key= で開いたときは、切り替え先にも引き継ぐ
+{
+  const key = new URLSearchParams(location.search).get('key');
+  if (key) for (const a of document.querySelectorAll('.pages a')) a.href = `${a.getAttribute('href')}?key=${encodeURIComponent(key)}`;
+}
 if (!TOKEN) {
   $('#gate').hidden = false;
 } else {
   $('#app').hidden = false;
-  $('#boardLink').href = '/' + (KEY_PARAM ? `?key=${enc(KEY_PARAM)}` : '');
   const saved = LS.get('agentviz.ws.cwd');
   if (saved) $('#cwdIn').value = saved;
   connect();
