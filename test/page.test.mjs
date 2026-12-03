@@ -71,3 +71,27 @@ describe('画面: ワークスペース', () => {
     assert.match(html, /<button\b[^>]*aria-expanded="true"[^>]*aria-controls="pvBody"/);
   });
 });
+
+describe('画面: 盤面とワークスペースの切り替え', () => {
+  const pages = {
+    '/': fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8'),
+    '/workspace': html,
+  };
+  const navOf = (page) => /<nav class="pages"[^>]*>([\s\S]*?)<\/nav>/.exec(page)?.[1];
+
+  for (const [here, page] of Object.entries(pages)) {
+    it(`${here}: ヘッダーに両方の画面へのリンクがあり、今の画面だけが aria-current="page"`, () => {
+      const nav = navOf(page);
+      assert.ok(nav, '<nav class="pages"> がある');
+      const links = [...nav.matchAll(/<a href="([^"]+)"([^>]*)>([^<]+)<\/a>/g)]
+        .map(([, href, attrs, label]) => ({ href, label, current: /aria-current="page"/.test(attrs) }));
+      assert.deepEqual(links.map((l) => [l.href, l.label]), [['/workspace', 'ワークスペース'], ['/', '盤面']]);
+      assert.deepEqual(links.filter((l) => l.current).map((l) => l.href), [here]);
+    });
+
+    it(`${here}: ?key= を切り替え先に引き継ぐ（新しいタブは開かない）`, () => {
+      assert.match(page, /new URLSearchParams\(location\.search\)\.get\('key'\)[\s\S]{0,200}\.pages a/);
+      assert.equal(/target\s*=\s*["']_blank/.test(navOf(page)), false);
+    });
+  }
+});

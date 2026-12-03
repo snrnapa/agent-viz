@@ -29,6 +29,12 @@ header h1 { font-size: 16px; margin: 0; letter-spacing: .02em; }
 .conn.ok { background: var(--done); }
 header .sp { flex: 1; }
 header label { color: var(--sub); font-size: 13px; display: flex; gap: 6px; align-items: center; cursor: pointer; }
+/* 画面の切り替え（盤面 ⇄ ワークスペース）。両方の画面で同じ見た目にする */
+.pages { display: inline-flex; flex: none; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; font-size: 13px; }
+.pages a { padding: 3px 12px; color: var(--sub); text-decoration: none; }
+.pages a + a { border-left: 1px solid var(--line); }
+.pages a:hover { color: var(--ink); background: color-mix(in srgb, var(--sub) 12%, transparent); }
+.pages a[aria-current="page"] { background: var(--ink); color: var(--panel); font-weight: 600; }
 .legend { display: flex; gap: 10px; font-size: 12px; color: var(--sub); }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
 main { padding: 20px; display: flex; flex-direction: column; gap: 24px; max-width: 1400px; margin: 0 auto; }
@@ -162,6 +168,10 @@ header .ans-state { font-size: 12px; color: var(--sub); }
 <header>
   <span class="conn" id="conn" title="サーバー接続"></span>
   <h1>Agent Viz</h1>
+  <nav class="pages" aria-label="画面の切り替え">
+    <a href="/workspace">ワークスペース</a>
+    <a href="/" aria-current="page">盤面</a>
+  </nav>
   <div class="legend">
     <span><i style="background:var(--opus)"></i>Opus</span>
     <span><i style="background:var(--sonnet)"></i>Sonnet</span>
@@ -178,6 +188,11 @@ header .ans-state { font-size: 12px; color: var(--sub); }
 <aside id="drawer"><div class="ah"><span id="dTitle"></span><button id="dClose">閉じる</button></div><div class="ab" id="dBody"></div></aside>
 
 <script>
+// 画面の切り替え（盤面 ⇄ ワークスペース）。?key= で開いたときは、切り替え先にも引き継ぐ
+{
+  const key = new URLSearchParams(location.search).get('key');
+  if (key) for (const a of document.querySelectorAll('.pages a')) a.href = `${a.getAttribute('href')}?key=${encodeURIComponent(key)}`;
+}
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let state = { sessions: [] };
