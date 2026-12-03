@@ -34,7 +34,7 @@ function matchesOne(el, selector) {
 
 class FakeElement {
   constructor(doc, tag) {
-    Object.assign(this, { doc, tag, attrs: {}, childNodes: [], parentNode: null, listeners: {}, style: {},
+    Object.assign(this, { doc, tag, attrs: {}, childNodes: [], parentNode: null, listeners: {}, style: { setProperty(k, v) { this[k] = String(v); } },
       scrollTop: 0, scrollLeft: 0, value: '', open: false });
   }
   setAttribute(k, v) { this.attrs[k] = String(v); }
@@ -134,6 +134,7 @@ function buildDocument() {
   doc.body = doc.createElement('body');
   doc.activeElement = doc.body;
   doc.querySelector = (s) => doc.body.querySelector(s);
+  doc.addEventListener = () => {}; // 画面全体のキー操作（Ctrl+J）は、ここでは確かめない
   const source = /<body>([\s\S]*)<\/body>/.exec(html)[1].replace(/<script[\s\S]*?<\/script>/g, '');
   let top = doc.body;
   for (const [, closing, tag, attrs, text] of source.matchAll(/<(\/?)([a-z][\w-]*)([^>]*)>|([^<]+)/gi)) {

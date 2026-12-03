@@ -102,6 +102,23 @@
     return groups.sort((a, b) => a.tier - b.tier || !a.path - !b.path || a.name.localeCompare(b.name) || a.path.localeCompare(b.path));
   }
 
+  // ===== 端末の下のシェル =====
+  /**
+   * 端末の一覧を、一覧に出す端末と、端末の下のシェルに分ける。
+   * 下のシェルは親の端末が生きている間だけ親に付け、親が無ければ普通の端末として一覧に出す（消えて見えなくならないように）。
+   * @returns {{ main: object[], drawers: Map<string, object> }} drawers は 親の端末名 -> 下のシェル
+   */
+  function splitDrawers(terms) {
+    const names = new Set(terms.filter((t) => !t.parent).map((t) => t.name));
+    const main = [];
+    const drawers = new Map();
+    for (const t of terms) {
+      if (t.parent && names.has(t.parent) && !drawers.has(t.parent)) drawers.set(t.parent, t);
+      else main.push(t);
+    }
+    return { main, drawers };
+  }
+
   // ===== 使用状況（利用枠とコンテキスト使用量）。データの形は docs/workspace-design.md の「使用状況」 =====
   const STALE_TEXT = '古い値（リセット済み）';
   const isPercent = (v) => typeof v === 'number' && v >= 0 && v <= 100;
@@ -155,6 +172,6 @@
   /** 拡大表示に出すファイル。zoom は開いたときの { sid, path }。別のセッションになったか一覧から消えたら null（閉じる） */
   const zoomFile = (zoom, sid, files) => (zoom?.sid === sid && files.find((f) => f.path === zoom.path)) || null;
 
-  globalThis.AgentVizRows = { rowKind, rowStatus, rowPill, isEnded, compareRows, groupRows,
+  globalThis.AgentVizRows = { rowKind, rowStatus, rowPill, isEnded, compareRows, groupRows, splitDrawers,
     contextLevel, rowContext, remainingText, usageItems, previewKind, zoomFile };
 })();

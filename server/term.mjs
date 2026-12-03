@@ -4,6 +4,7 @@
 import { execFile, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -18,6 +19,9 @@ const shellQuote = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
 export function launchCommand(mode, pluginDir = PLUGIN_DIR) {
   return MODES[mode] ? `${MODES[mode]} --plugin-dir ${shellQuote(pluginDir)}` : '';
 }
+// 下のシェル（端末に付属するシェル）が、どの端末に属するかを tmux のセッションのユーザー設定に持たせる。
+// tmux に残るので、サーバーの再起動やページの再読み込みでも紐づきは消えない
+const PARENT_OPT = '@av-parent';
 const SCROLLBACK = 2000;
 const INPUT_CHUNK = 256;
 
@@ -50,6 +54,8 @@ export function decodeOutput(buf) {
   return out.subarray(0, n);
 }
 
+const newName = () => `av-${crypto.randomBytes(4).toString('hex')}`;
+
 export function createTerminals({ port, socket = `agent-viz-${port}` }) {
   const base = ['-L', socket, '-f', '/dev/null', '-u'];
 
@@ -66,12 +72,45 @@ export function createTerminals({ port, socket = `agent-viz-${port}` }) {
   async function list() {
     let text;
     try {
-      text = await tmux('list-sessions', '-F', '#{session_name}\t#{session_created}\t#{pane_current_command}\t#{pane_current_path}');
+      text = await tmux('list-sessions', '-F', `#{session_name}\t#{session_created}\t#{pane_current_command}\t#{${PARENT_OPT}}\t#{pane_current_path}`);
     } catch { return []; } // tmux サーバーが無い = 端末が無い
     return text.split('\n').filter(Boolean).map((l) => {
-      const [name, created, command, ...cwd] = l.split('\t');
-      return { name, createdAt: Number(created) * 1000, command, cwd: cwd.join('\t') };
+      const [name, created, command, parent, ...cwd] = l.split('\t');
+      // parent: 下のシェルなら、属する端末の名前。それ以外は ''
+      return { name, createdAt: Number(created) * 1000, command, parent: NAME_RE.test(parent) ? parent : '', cwd: cwd.join('\t') };
     }).filter((t) => NAME_RE.test(t.name));
+  }
+
+  const creatingDrawer = new Map(); // 親の端末名 -> 作成中の Promise（二重に押されても 1 つだけ作る）
+
+  /**
+   * 端末 parent の下のシェルを開く。既にあればそれを返す。ディレクトリは parent を起動したディレクトリ。
+   * 中で claude を起動しても端末の行にまとめないよう、AGENT_VIZ_TERM は渡さない（画面外のセッションとして出る）
+   */
+  function openDrawer(parent) {
+    if (typeof parent !== 'string' || !NAME_RE.test(parent)) return Promise.reject(new Error('invalid parent'));
+    if (creatingDrawer.has(parent)) return creatingDrawer.get(parent);
+    const job = (async () => {
+      const all = await list();
+      const found = all.find((t) => t.parent === parent);
+      if (found) return { name: found.name };
+      const p = all.find((t) => t.name === parent && !t.parent);
+      if (!p) throw new Error('parent not found');
+      // 親を起動したディレクトリで開く（今いる場所は、Claude が別の場所でコマンドを実行している間は変わるため使わない）
+      const start = (await tmux('display-message', '-p', '-t', `=${parent}:`, '#{session_path}').catch(() => '')).replace(/\n$/, '');
+      const usable = (d) => d && path.isAbsolute(d) && !d.includes('#') && fs.statSync(d, { throwIfNoEntry: false })?.isDirectory();
+      const cwd = [start, p.cwd].find(usable) || os.homedir();
+      const name = newName();
+      // 一覧に親の無い状態で出ないよう、作成と設定を 1 回の tmux の呼び出しで行う
+      await tmux('new-session', '-d', '-s', name, '-c', cwd, '-x', '100', '-y', '15', '-e', `AGENT_VIZ_PORT=${port}`,
+        ';', 'set-option', '-t', `=${name}:`, PARENT_OPT, parent,
+        ';', 'set-option', '-t', `=${name}:`, 'status', 'off');
+      return { name };
+    })();
+    creatingDrawer.set(parent, job);
+    const done = () => creatingDrawer.delete(parent);
+    job.then(done, done);
+    return job;
   }
 
   async function create({ cwd, mode = 'claude' }) {
@@ -83,7 +122,7 @@ export function createTerminals({ port, socket = `agent-viz-${port}` }) {
     if (typeof cwd !== 'string' || !path.isAbsolute(cwd) || !fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) {
       throw new Error('cwd must be an existing absolute directory');
     }
-    const name = `av-${crypto.randomBytes(4).toString('hex')}`;
+    const name = newName();
     // 利用者の既定シェルを開いてからコマンドを打ち込む（PATH が普段どおりになり、claude 終了後もシェルが残る）
     await tmux('new-session', '-d', '-s', name, '-c', cwd, '-x', '100', '-y', '30',
       '-e', `AGENT_VIZ_TERM=${name}`, '-e', `AGENT_VIZ_PORT=${port}`);
@@ -96,8 +135,11 @@ export function createTerminals({ port, socket = `agent-viz-${port}` }) {
     return { name };
   }
 
+  // 端末を閉じる。その端末の下のシェルも一緒に閉じる
   async function kill(name) {
     if (!NAME_RE.test(name)) return false;
+    const children = (await list()).filter((t) => t.parent === name);
+    for (const c of children) await tmux('kill-session', '-t', `=${c.name}`).catch(() => {});
     try { await tmux('kill-session', '-t', `=${name}`); return true; } catch { return false; }
   }
 
@@ -191,5 +233,5 @@ export function createTerminals({ port, socket = `agent-viz-${port}` }) {
     };
   }
 
-  return { socket, available, list, create, kill, attach };
+  return { socket, available, list, create, openDrawer, kill, attach };
 }

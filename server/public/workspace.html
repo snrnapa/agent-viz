@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agent Viz ワークスペース</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/vendor/xterm.css">
 <style>
 :root {
@@ -140,8 +141,19 @@ header a { color: var(--sub); font-size: 13px; }
 .chead { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); min-width: 0; flex: none; }
 .chead .ttl { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .chead .sub { color: var(--sub); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.chead .btn { margin-left: auto; }
+.chead .acts, .dhead .acts { margin-left: auto; display: flex; gap: 8px; flex: none; }
 .termwrap { position: relative; flex: 1 0 300px; background: var(--term-bg, #0e1116); min-height: 0; }
+/* 下のシェルを開いている間は、上の端末と高さを分け合う（割合は --drawer-h。境目のドラッグで変える） */
+.center.has-drawer { overflow: hidden; }
+.center.has-drawer > .termwrap { flex: 1 1 0; min-height: 80px; }
+.drawer { flex: none; height: var(--drawer-h, 35%); min-height: 120px; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.drawer .termwrap { flex: 1 1 0; min-height: 40px; }
+.dsplit { flex: none; height: 6px; margin-top: -3px; cursor: row-resize; background: transparent; touch-action: none; }
+.dsplit:hover, .dsplit:focus-visible { background: color-mix(in srgb, var(--ask) 45%, transparent); }
+.dhead { display: flex; align-items: center; gap: 8px; padding: 4px 12px; background: var(--panel); border-bottom: 1px solid var(--line); min-width: 0; flex: none; }
+.dhead .dttl { font-weight: 700; font-size: 13px; flex: none; }
+.dhead .sub { color: var(--sub); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.btn.sm { min-height: 26px; padding: 2px 10px; font-size: 12px; }
 .termbox { position: absolute; inset: 0; padding: 6px; }
 .cmsg { padding: 14px 16px; color: var(--sub); font-size: 13px; background: var(--panel); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; flex: none; }
 
@@ -228,6 +240,11 @@ header a { color: var(--sub); font-size: 13px; }
   .side.left .list { max-height: 40vh; flex: none; }
   .center { overflow: visible; }
   .termwrap { flex: none; height: 60vh; }
+  .center.has-drawer { overflow: visible; }
+  .center.has-drawer > .termwrap { flex: none; }
+  .drawer { height: auto; }
+  .drawer .termwrap { flex: none; height: 40vh; }
+  .dsplit { display: none; }
   .pvbody { flex: none; overflow: visible; }
   .pv { flex: none; max-height: 60vh; }
   .flist { max-height: 30vh; }
@@ -267,15 +284,35 @@ header a { color: var(--sub); font-size: 13px; }
     <div class="list" id="list" role="list"></div>
   </aside>
 
-  <main class="center">
+  <main class="center" id="center">
     <div class="chead">
       <span id="ckind"></span>
       <span class="ttl" id="ttl"></span>
       <span class="sub" id="sub"></span>
-      <button class="btn deny" type="button" id="killBtn" hidden>終了</button>
+      <span class="acts">
+        <button class="btn" type="button" id="drawerBtn" aria-expanded="false" aria-controls="drawer"
+          title="この端末を起動したディレクトリのシェルを、下に開きます（Ctrl+J）" aria-keyshortcuts="Control+J" hidden>シェル</button>
+        <button class="btn deny" type="button" id="killBtn" hidden>終了</button>
+      </span>
     </div>
     <div class="cmsg" id="termMsg" role="status" hidden></div>
     <div class="termwrap" id="termWrap" hidden><div class="termbox" id="termBox"></div></div>
+    <!-- 端末の下のシェル。上の端末と同じディレクトリで開き、閉じてもシェルは残る -->
+    <section class="drawer" id="drawer" aria-label="下のシェル" hidden>
+      <div class="dsplit" id="dSplit" role="separator" aria-orientation="horizontal" aria-label="シェルの高さ（↑↓ で変える）"
+        aria-valuemin="15" aria-valuemax="80" tabindex="0"></div>
+      <div class="dhead">
+        <span class="kind shell" role="img" title="シェル" aria-label="シェル">$</span>
+        <span class="dttl">シェル</span>
+        <span class="sub" id="dSub"></span>
+        <span class="acts">
+          <button class="btn sm" type="button" id="dClose" title="シェルは残したまま隠します（Ctrl+J）" aria-keyshortcuts="Control+J">隠す</button>
+          <button class="btn sm deny" type="button" id="dKill" hidden>終了</button>
+        </span>
+      </div>
+      <div class="cmsg" id="dMsg" role="status" hidden></div>
+      <div class="termwrap" id="dWrap" hidden><div class="termbox" id="dBox"></div></div>
+    </section>
   </main>
 
   <aside class="side right">
@@ -345,7 +382,7 @@ let modesLoaded = false;
 let termErr = '';
 let selKey = null;      // 't:<端末名>' または 's:<セッションID>'
 let curRow = null;      // 描画中の選択行
-let mount = null;       // 端末の接続（1つだけ）
+let drawers = new Map(); // 親の端末名 -> その下のシェル（GET /api/term の terms から）
 let previewSid = null;
 let previewPath = null;
 let userPicked = false; // 利用者が手でファイルを選んだか（セッションが変わると戻す）
@@ -447,7 +484,11 @@ function contextEl(r) {
 
 // ===== 行（端末とセッションを1行にまとめる）=====
 function buildRows() {
-  const names = new Set(terms.map((t) => t.name));
+  // 下のシェルは一覧に出さず、親の端末に付ける（rows.js が無い古いサーバーは下のシェルを作らない）
+  const split = R.splitDrawers ? R.splitDrawers(terms) : { main: terms, drawers: new Map() };
+  drawers = split.drawers;
+  const mainTerms = split.main;
+  const names = new Set(mainTerms.map((t) => t.name));
   const latest = new Map(); // 端末名 -> そこに紐づく最新のセッション
   for (const s of sessions) {
     if (!s.term || !names.has(s.term)) continue;
@@ -455,7 +496,7 @@ function buildRows() {
     if (!cur || toMs(s.updatedAt) > toMs(cur.updatedAt)) latest.set(s.term, s);
   }
   const rows = [];
-  for (const t of terms) {
+  for (const t of mainTerms) {
     const s = latest.get(t.name) || null;
     rows.push(mkRow('t:' + t.name, s?.title || t.name, t.cwd, s, t));
   }
@@ -527,13 +568,20 @@ function renderAll() {
 }
 
 // ===== 端末 =====
-function setMsg(text) { const m = $('#termMsg'); m.textContent = text || ''; m.hidden = !text; }
+// 端末を出す場所は 2 つ: 上の端末（選んだ行）と、その下のシェル。それぞれ接続を 1 つだけ持つ
+const slots = {
+  main: { box: $('#termBox'), msg: $('#termMsg'), mount: null, focusOnMount: false },
+  drawer: { box: $('#dBox'), msg: $('#dMsg'), mount: null, focusOnMount: false },
+};
+function slotMsg(slot, text) { slot.msg.textContent = text || ''; slot.msg.hidden = !text; }
+function setMsg(text) { slotMsg(slots.main, text); }
 
 function syncCenter() {
   const row = curRow;
   const termName = row?.t ? row.t.name : null;
-  if (mount && mount.name !== termName) teardown();
-  if (termName && !mount) mountTerm(termName);
+  const slot = slots.main;
+  if (slot.mount && slot.mount.name !== termName) teardown(slot);
+  if (termName && !slot.mount) mountTerm(slot, termName);
 
   const mark = row ? kindMark(row) : null;
   $('#ckind').replaceChildren(...(mark ? [mark] : []));
@@ -550,10 +598,10 @@ function syncCenter() {
   } else {
     $('#termWrap').hidden = false;
   }
+  syncDrawer();
 }
 
-function mountTerm(name) {
-  const box = $('#termBox');
+function mountTerm(slot, name) {
   const term = new Terminal({
     cursorBlink: true, scrollback: 5000, fontSize: 13,
     fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Noto Sans Mono CJK JP", monospace',
@@ -562,35 +610,41 @@ function mountTerm(name) {
   });
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
-  box.replaceChildren();
-  term.open(box);
+  slot.box.replaceChildren();
+  term.open(slot.box);
   try { fit.fit(); } catch {}
 
-  const m = { name, term, fit, es: null, viewId: null, buf: '', inflight: false, dead: false,
+  const m = { slot, name, term, fit, es: null, viewId: null, buf: '', inflight: false, dead: false,
     ro: null, timer: null, disp: null, lastCols: 0, lastRows: 0 };
-  mount = m;
-  setMsg('端末に接続しています…');
+  slot.mount = m;
+  const live = () => slot.mount === m;
+  slotMsg(slot, '端末に接続しています…');
+  if (slot.focusOnMount) { slot.focusOnMount = false; term.focus(); }
 
   // 入力は onData をそのまま使う（IME を含め、キーイベントは横取りしない）
-  m.disp = term.onData((d) => { if (m.dead || mount !== m) return; m.buf += d; flush(m); });
+  m.disp = term.onData((d) => { if (m.dead || !live()) return; m.buf += d; flush(m); });
   m.ro = new ResizeObserver(() => { clearTimeout(m.timer); m.timer = setTimeout(() => resizeTerm(m, false), 150); });
-  m.ro.observe(box);
+  m.ro.observe(slot.box);
 
   const es = new EventSource(`/api/term/stream?name=${enc(name)}&cols=${term.cols}&rows=${term.rows}&key=${enc(TOKEN)}`);
   m.es = es;
   es.addEventListener('attached', (e) => {
-    if (mount !== m) return;
+    if (!live()) return;
     try { m.viewId = JSON.parse(e.data).id; } catch { return; }
-    setMsg('');
+    slotMsg(slot, '');
     flush(m);
     resizeTerm(m, true);
   });
-  es.onmessage = (e) => { if (mount === m) term.write(b64ToBytes(e.data)); };
-  es.addEventListener('exit', () => { if (mount === m) finish(m, '端末が終了しました'); });
+  es.onmessage = (e) => { if (live()) term.write(b64ToBytes(e.data)); };
+  es.addEventListener('exit', () => {
+    if (!live()) return;
+    finish(m, '端末が終了しました');
+    if (slot === slots.drawer) refreshTerms(); // exit で閉じたシェルは、一覧から消えたら下の欄も閉じる
+  });
   es.onerror = () => {
-    if (mount !== m) return;
+    if (!live()) return;
     if (es.readyState === EventSource.CLOSED) finish(m, '端末に接続できませんでした');
-    else setMsg('接続が切れました。再接続しています…');
+    else slotMsg(slot, '接続が切れました。再接続しています…');
   };
 }
 
@@ -602,14 +656,14 @@ function flush(m) {
   m.inflight = true;
   api('/api/term/input', { id: m.viewId, data: strToB64(data) }).then((r) => {
     m.inflight = false;
-    if (mount !== m) return;
+    if (m.slot.mount !== m) return;
     if (r.status === 404) { finish(m, '端末との接続が切れました'); return; }
     flush(m);
   });
 }
 
 function resizeTerm(m, force) {
-  if (mount !== m || m.dead) return;
+  if (m.slot.mount !== m || m.dead) return;
   try { m.fit.fit(); } catch { return; }
   if (!m.viewId) return;
   const { cols, rows } = m.term;
@@ -623,29 +677,32 @@ function finish(m, text) {
   if (m.dead) return;
   m.dead = true;
   m.es?.close();
-  if (mount === m) setMsg(text);
+  if (m.slot.mount === m) slotMsg(m.slot, text);
 }
 
-function teardown() {
-  const m = mount;
+function teardown(slot) {
+  const m = slot.mount;
   if (!m) return;
-  mount = null; // 以後の非同期の結果は、すべて mount !== m で捨てられる
+  slot.mount = null; // 以後の非同期の結果は、すべて slot.mount !== m で捨てられる
   m.es?.close();
   m.disp?.dispose();
   m.ro?.disconnect();
   clearTimeout(m.timer);
   try { m.term.dispose(); } catch {}
-  $('#termBox').replaceChildren();
+  slot.box.replaceChildren();
 }
 
 async function killTerm() {
   const row = curRow;
   if (!row?.t) return;
   const name = row.t.name;
-  if (!confirm(`端末「${name}」を終了しますか？\n中で動いている Claude Code も止まります。`)) return;
+  const drawer = drawers.get(name);
+  const extra = drawer ? '\n下のシェルも一緒に終了します。' : '';
+  if (!confirm(`端末「${name}」を終了しますか？\n中で動いている Claude Code も止まります。${extra}`)) return;
   const r = await api('/api/term/kill', { name });
   if (!r.ok && r.status !== 404) { $('#listMsg').textContent = `終了できませんでした（${failText(r)}）`; return; }
-  teardown();
+  teardown(slots.main);
+  setDrawerOpen(name, false);
   const s = sessions.find((x) => x.term === name);
   selKey = s ? 's:' + s.id : null;
   await refreshTerms();
@@ -653,13 +710,143 @@ async function killTerm() {
 
 $('#killBtn').addEventListener('click', killTerm);
 
+// ===== 端末の下のシェル =====
+// 開いているかは、親の端末ごとに覚える（ページを読み直しても、行を切り替えて戻っても開いたまま）
+const DRAWER_KEY = 'agentviz.ws.drawers';
+const drawerOpen = new Set((() => { try { return JSON.parse(LS.get(DRAWER_KEY) || '[]').filter((x) => typeof x === 'string'); } catch { return []; } })());
+let drawerPending = null; // 作成を待っている親の端末名
+let drawerErr = null;     // { parent, text }: 開けなかったときの知らせ
+
+function setDrawerOpen(parent, open) {
+  if (open) drawerOpen.add(parent); else drawerOpen.delete(parent);
+  LS.set(DRAWER_KEY, JSON.stringify([...drawerOpen].slice(-50)));
+}
+// 下のシェルを出せる行の、親の端末名（画面から起動した端末の行だけ）
+const drawerParent = () => (curRow?.t ? curRow.t.name : null);
+
+function syncDrawer() {
+  const parent = drawerParent();
+  const dterm = parent ? drawers.get(parent) || null : null;
+  // シェルが無くなった（exit・外からの kill）ら閉じる。作成待ちと、開けなかった知らせを出している間は閉じない
+  if (parent && drawerOpen.has(parent) && !dterm && drawerPending !== parent && drawerErr?.parent !== parent) setDrawerOpen(parent, false);
+  const open = !!parent && drawerOpen.has(parent);
+  const btn = $('#drawerBtn');
+  btn.hidden = !parent;
+  btn.setAttribute('aria-expanded', String(open));
+  btn.textContent = open ? 'シェルを隠す' : 'シェル';
+  $('#drawer').hidden = !open;
+  $('#center').classList.toggle('has-drawer', open);
+  $('#dSub').textContent = dterm ? dterm.cwd : '';
+  $('#dKill').hidden = !dterm;
+
+  const slot = slots.drawer;
+  const want = open && dterm ? dterm.name : null;
+  if (slot.mount && slot.mount.name !== want) teardown(slot);
+  if (want && !slot.mount) mountTerm(slot, want);
+  if (open && !dterm) slotMsg(slot, drawerErr?.parent === parent ? drawerErr.text : 'シェルを開いています…');
+  $('#dWrap').hidden = !want;
+}
+
+async function toggleDrawer() {
+  const parent = drawerParent();
+  if (!parent) return;
+  if (drawerOpen.has(parent)) {
+    setDrawerOpen(parent, false);
+    if (drawerErr?.parent === parent) drawerErr = null;
+    slots.drawer.focusOnMount = false;
+    syncDrawer();
+    slots.main.mount?.term.focus();
+    return;
+  }
+  setDrawerOpen(parent, true);
+  drawerErr = null;
+  slots.drawer.focusOnMount = true;
+  if (drawers.has(parent)) { syncDrawer(); slots.drawer.mount?.term.focus(); return; }
+  drawerPending = parent;
+  syncDrawer();
+  const r = await api('/api/term/drawer', { parent });
+  if (!r.ok) drawerErr = { parent, text: `シェルを開けませんでした（${failText(r)}）` };
+  await refreshTerms(); // 一覧に出てから表示する
+  drawerPending = null;
+  syncDrawer();
+}
+
+async function killDrawer() {
+  const parent = drawerParent();
+  const dterm = parent ? drawers.get(parent) : null;
+  if (!dterm) return;
+  if (!confirm('下のシェルを終了しますか？\n中で動いているコマンドも止まります。')) return;
+  const r = await api('/api/term/kill', { name: dterm.name });
+  if (!r.ok && r.status !== 404) { slotMsg(slots.drawer, `終了できませんでした（${failText(r)}）`); return; }
+  teardown(slots.drawer);
+  setDrawerOpen(parent, false);
+  await refreshTerms();
+  slots.main.mount?.term.focus();
+}
+
+$('#drawerBtn').addEventListener('click', toggleDrawer);
+// Ctrl+J で開閉する（VS Code のパネルと同じ）。端末より先に受けるよう、キャプチャで取る。
+// 端末には送らないので、Claude Code の Ctrl+J（入力欄の改行）はこの画面では使えない（\ + Enter で改行できる）。
+// ブラウザの Ctrl+J（ダウンロード）も、この画面では開かない
+document.addEventListener('keydown', (e) => {
+  if (e.isComposing || !e.ctrlKey || e.altKey || e.shiftKey || e.metaKey || e.code !== 'KeyJ') return;
+  if (!drawerParent() || modal.open) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (!e.repeat) toggleDrawer();
+}, true);
+$('#dClose').addEventListener('click', toggleDrawer);
+$('#dKill').addEventListener('click', killDrawer);
+
+// 下のシェルの高さ（端末の欄に対する割合）。境目をドラッグか、↑↓ キーで変える
+const DRAWER_H_KEY = 'agentviz.ws.drawerH';
+const clampRatio = (v) => Math.min(0.8, Math.max(0.15, v));
+let drawerRatio = clampRatio(Number(LS.get(DRAWER_H_KEY)) || 0.35);
+function applyDrawerRatio(save) {
+  $('#drawer').style.setProperty('--drawer-h', `${Math.round(drawerRatio * 100)}%`);
+  $('#dSplit').setAttribute('aria-valuenow', String(Math.round(drawerRatio * 100)));
+  if (save) LS.set(DRAWER_H_KEY, String(drawerRatio));
+}
+applyDrawerRatio(false);
+{
+  const split = $('#dSplit');
+  let dragging = false;
+  split.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    dragging = true;
+    split.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  split.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const rect = $('#center').getBoundingClientRect();
+    if (rect.height > 0) { drawerRatio = clampRatio((rect.bottom - e.clientY) / rect.height); applyDrawerRatio(false); }
+  });
+  const end = () => { if (dragging) { dragging = false; applyDrawerRatio(true); } };
+  split.addEventListener('pointerup', end);
+  split.addEventListener('pointercancel', end);
+  split.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    drawerRatio = clampRatio(drawerRatio + (e.key === 'ArrowUp' ? 0.05 : -0.05));
+    applyDrawerRatio(true);
+  });
+}
+
 // ===== 端末の一覧（3 秒ごと）=====
-let termsBusy = false;
-async function refreshTerms() {
-  if (termsBusy) return;
-  termsBusy = true;
+// 取得中に呼ばれたら、今の取得が終わってからもう一度取る（作成した直後の端末を、確実に一覧に含めるため）
+let termsJob = null;
+let termsNext = null;
+function refreshTerms() {
+  if (!termsJob) {
+    termsJob = loadTerms().finally(() => { termsJob = null; });
+    return termsJob;
+  }
+  if (!termsNext) termsNext = termsJob.then(() => { termsNext = null; return refreshTerms(); });
+  return termsNext;
+}
+async function loadTerms() {
   const r = await api('/api/term', null, 'GET');
-  termsBusy = false;
   if (!r.ok || !r.json) {
     termErr = `端末の一覧を取得できませんでした（${failText(r)}）`;
     $('#listMsg').textContent = termErr;
@@ -941,7 +1128,7 @@ function connect() {
   };
   es.onerror = () => $('#conn').classList.remove('ok');
   // ページを離れるときは端末の接続も閉じる
-  addEventListener('pagehide', () => { teardown(); es.close(); });
+  addEventListener('pagehide', () => { teardown(slots.main); teardown(slots.drawer); es.close(); });
 }
 
 // ===== 起動 =====

@@ -153,7 +153,9 @@ describe('実 tmux: 起動 → attach → 入力と出力 → resize → kill �
 
     const listed = await term.list();
     assert.ok(listed.some((t) => t.name === name), '一覧に出る');
-    assert.equal(listed.find((t) => t.name === name).cwd, dir);
+    // 作った直後は、シェルがまだディレクトリを移っておらず、tmux が別の場所を返すことがあるので待つ
+    const cwdOf = async (n) => (await term.list()).find((t) => t.name === n)?.cwd;
+    assert.equal(await waitFor(async () => ((await cwdOf(name)) === dir ? dir : null), { timeout: 3000 }), dir);
 
     let got = Buffer.alloc(0);
     let exited = false;
@@ -187,6 +189,38 @@ describe('実 tmux: 起動 → attach → 入力と出力 → resize → kill �
     const after = await term.list();
     assert.equal(after.some((t) => t.name === name), false, '一覧から消える');
     assert.equal(await term.kill(name), false, '既に無いものは false');
+  });
+
+  it('下のシェル: 親と同じディレクトリで開き、一覧で親が分かる。二重に開かず、親の kill で一緒に閉じる', async () => {
+    const { name: parent } = await term.create({ cwd: dir, mode: 'shell' });
+    const [a, b] = await Promise.all([term.openDrawer(parent), term.openDrawer(parent)]);
+    assert.match(a.name, NAME_RE);
+    assert.equal(a.name, b.name, '同時に開いても 1 つだけ');
+    assert.equal((await term.openDrawer(parent)).name, a.name, '既にあればそれを返す');
+
+    const listed = await term.list();
+    const d = listed.find((t) => t.name === a.name);
+    assert.equal(d.parent, parent);
+    const cwdOf = async (n) => (await term.list()).find((t) => t.name === n)?.cwd;
+    assert.equal(await waitFor(async () => ((await cwdOf(a.name)) === dir ? dir : null), { timeout: 3000 }), dir, '親と同じディレクトリ');
+    assert.equal(listed.find((t) => t.name === parent).parent, '', '普通の端末の parent は空');
+    // 中で claude を起動しても端末の行にまとめないよう、AGENT_VIZ_TERM は渡さない
+    const env = spawnSync('tmux', ['-L', socket, 'show-environment', '-t', `=${a.name}`, 'AGENT_VIZ_TERM'], { encoding: 'utf8' });
+    assert.notEqual(env.stdout.trim(), `AGENT_VIZ_TERM=${a.name}`);
+
+    assert.equal(await term.kill(parent), true);
+    const after = await term.list();
+    assert.equal(after.some((t) => t.name === parent || t.name === a.name), false, '下のシェルも閉じる');
+  });
+
+  it('下のシェル: 親が無い・形式が違う・親が下のシェルなら開かない', async () => {
+    await assert.rejects(term.openDrawer('av-ffffffff'), /parent not found/);
+    await assert.rejects(term.openDrawer('x; rm -rf /'), /invalid parent/);
+    await assert.rejects(term.openDrawer(undefined), /invalid parent/);
+    const { name: parent } = await term.create({ cwd: dir, mode: 'shell' });
+    const { name: drawer } = await term.openDrawer(parent);
+    await assert.rejects(term.openDrawer(drawer), /parent not found/);
+    await term.kill(parent);
   });
 
   it('close() は onExit を呼ぶ（接続だけ閉じ、端末は残す）', async () => {
