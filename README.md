@@ -69,9 +69,13 @@ pnpm server:status     # npm なら npm run server:status。node bin/restart.mjs
   コマンド: /…/node /home/you/agent-viz/server/server.mjs
   起動時刻: 12/3/2026, 10:43:50 AM
   → 古い版です（起動した後に server/ のファイルが更新されています）
+  盤面:           http://localhost:4777/?key=…
+  ワークスペース: http://localhost:4777/workspace?key=…
 ```
 
-- 「古い版です」: サーバーを起動した後に、`server/` のファイルが更新されています。
+動いているのが agent-viz のサーバーなら、開く URL（`?key=` 付き）も表示します。
+
+- 「古い版です」: サーバーを起動した後に、`server/` のファイルが更新されています。サーバーが起動時に覚えた `server/` の最新の更新時刻と、今の更新時刻を比べて判定します（時計の時刻は使わないので、WSL のスリープ復帰で時計が合わせ直されても狂いません）。版の情報（`/api/server`）を返さない以前のサーバーも、古い版と表示します。
 - 「別のフォルダの版です」: 別のフォルダ（例: インストール版）の server.mjs が動いています。
 - 「このフォルダの最新の版です」: 起動し直す必要はありません。
 

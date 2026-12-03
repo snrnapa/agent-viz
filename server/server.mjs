@@ -8,10 +8,13 @@ import { allowedHosts, checkRequest, loadOrCreateToken, mayReceiveToken, tokensE
 import { AskStore, KINDS } from './asks.mjs';
 import { createWorkspace, recordWorkspace } from './workspace.mjs';
 import { UsageStore } from './usage.mjs';
+import { newestMtime } from './files.mjs';
 
 const PORT = Number(process.env.AGENT_VIZ_PORT || 4777);
 const HOST = process.env.AGENT_VIZ_HOST || '127.0.0.1';
 const here = path.dirname(fileURLToPath(import.meta.url));
+// 起動したときの版（bin/restart.mjs が、今のファイルと比べて古い版かを判定する）
+const SERVER_INFO = { pid: process.pid, startedAt: Date.now(), filesMtime: newestMtime(here) };
 
 // 盤面からの回答（許可・質問・次の指示）用。設計は docs/board-input-design.md
 const { token: TOKEN, persisted: TOKEN_PERSISTED } = loadOrCreateToken(PORT);
@@ -467,6 +470,10 @@ const server = http.createServer((req, res) => {
     clients.add(res);
     const ping = setInterval(() => res.write(': ping\n\n'), 20000);
     req.on('close', () => { clients.delete(res); clearInterval(ping); });
+    return;
+  }
+  if (req.method === 'GET' && url.pathname === '/api/server') {
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(SERVER_INFO));
     return;
   }
   if (url.pathname === '/api/state') {
