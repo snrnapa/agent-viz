@@ -570,3 +570,76 @@ describe('サーバー: AGENT_VIZ_HOST=0.0.0.0 と AGENT_VIZ_ALLOWED_HOSTS で L
     assert.equal(hasMeta(page.body), false);
   });
 });
+
+describe('サーバー: セッション名', () => {
+  let srv;
+  before(async () => { srv = await startServer(); });
+  after(() => stopServer(srv));
+
+  const send = (extra) => postJson(srv.port, '/event', {
+    event: 'UserPromptSubmit', session_id: 'named', t: Date.now(), cwd: '/home/user/project', prompt: 'p', ...extra,
+  });
+  const current = async () => (await getState(srv.port)).sessions.find((s) => s.id === 'named');
+
+  it('title を保存し、フォルダ名の name は変えない。title の無いイベントでは消えず、改名で置き換わる', async () => {
+    await send({ title: '最初の名前' });
+    assert.equal((await current()).title, '最初の名前');
+    assert.equal((await current()).name, 'project');
+    await send({ event: 'PreToolUse', tool_name: 'Bash' });
+    assert.equal((await current()).title, '最初の名前');
+    await send({ title: '改名後' });
+    assert.equal((await current()).title, '改名後');
+  });
+
+  it('文字列でない title と空白だけの title は無視する', async () => {
+    await send({ title: '残る名前' });
+    for (const title of [123, { a: 1 }, '   ']) await send({ title });
+    assert.equal((await current()).title, '残る名前');
+  });
+});
+
+describe('サーバー: Claude Code 内部の SubagentStop（agent_type が空）', () => {
+  let srv;
+  before(async () => { srv = await startServer(); });
+  after(() => stopServer(srv));
+
+  const send = (ev) => postJson(srv.port, '/event', { t: Date.now(), cwd: '/home/user/project', ...ev });
+  const find = async (sid) => (await getState(srv.port)).sessions.find((s) => s.id === sid);
+
+  it('未知の agent_id で agent_type が空（または無い）Stop は無視する（カードを作らず、updatedAt も変えない）', async () => {
+    const sid = newSid();
+    await send({ event: 'Stop', session_id: sid, t: 1000 + Date.now() });
+    const before = await find(sid);
+    for (const extra of [{ agent_type: '' }, {}]) {
+      const r = await send({ event: 'SubagentStop', session_id: sid, agent_id: 'ghost-1', message: '次は何をしますか？', t: Date.now() + 60_000, ...extra });
+      assert.equal(r.status, 204);
+    }
+    const after_ = await find(sid);
+    assert.deepEqual(after_.agents, []);
+    assert.equal(after_.updatedAt, before.updatedAt);
+  });
+
+  it('知らないセッションの内部 Stop では、セッションも作らない', async () => {
+    const sid = newSid();
+    await send({ event: 'SubagentStop', session_id: sid, agent_id: 'ghost-2', agent_type: '' });
+    assert.equal(await find(sid), undefined);
+  });
+
+  it('agent_type のある未知の Stop（サーバー再起動をまたいだもの）は、今までどおりカードを作る', async () => {
+    const sid = newSid();
+    await send({ event: 'SubagentStop', session_id: sid, agent_id: 'real-1', agent_type: 'general-purpose', message: '完了しました' });
+    const s = await find(sid);
+    assert.equal(s.agents.length, 1);
+    assert.equal(s.agents[0].type, 'general-purpose');
+    assert.equal(s.agents[0].status, 'done');
+  });
+
+  it('既知の agent は、Stop の agent_type が空でも完了にする', async () => {
+    const sid = newSid();
+    await send({ event: 'SubagentStart', session_id: sid, agent_id: 'known-1', agent_type: 'implementer' });
+    await send({ event: 'SubagentStop', session_id: sid, agent_id: 'known-1', agent_type: '', message: '終わり' });
+    const s = await find(sid);
+    assert.equal(s.agents[0].status, 'done');
+    assert.equal(s.agents[0].message, '終わり');
+  });
+});
